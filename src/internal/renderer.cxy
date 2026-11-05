@@ -80,7 +80,7 @@ pub class MdRenderer {
 
     func renderHeading(node: &const MdBlockNode): void {
         var levelOpt = node.attr("level")
-        var level = !!levelOpt ? levelOpt&.getInt() : 1 as i64
+        var level = levelOpt ? levelOpt&.getInt() : 1 as i64
         var cls = ""
         switch level {
             1 => cls = MK_H1
@@ -115,7 +115,7 @@ pub class MdRenderer {
 
     func renderCodeBlock(node: &const MdBlockNode): void {
         var langOpt = node.attr("lang")
-        var lang = !!langOpt ? langOpt&.getString() : "".s
+        var lang = langOpt ? langOpt&.getString() : "".s
         if (!lang.empty()) {
             _os << "<pre class=\""
                 << MK_PRE
@@ -163,7 +163,7 @@ pub class MdRenderer {
 
     func renderOrderedList(node: &const MdBlockNode): void {
         var startOpt = node.attr("start")
-        var start = !!startOpt ? startOpt&.getInt() : 1`i64
+        var start = startOpt ? startOpt&.getInt() : 1`i64
         if (start != 1) {
             _os << "<ol class=\""
                 << MK_OL
@@ -248,7 +248,7 @@ pub class MdRenderer {
 
     func renderTableCell(node: &const MdBlockNode): void {
         var isHeader = node.attr("header")
-        if (!!isHeader && isHeader&.getBool()) {
+        if (isHeader && isHeader&.getBool()) {
             _os << "<th class=\""
                 << MK_TH
                 << "\">"
@@ -269,7 +269,7 @@ pub class MdRenderer {
 
     func renderHtmlBlock(node: &const MdBlockNode): void {
         var rawOpt = node.attr("raw")
-        if (!!rawOpt)
+        if (rawOpt)
             _os << rawOpt << '\n'
     }
 
@@ -335,9 +335,9 @@ pub class MdRenderer {
             }
             case MdInline.Link => {
                 var hrefOpt  = node.attr("href")
-                var href     = !!hrefOpt? hrefOpt&.getString() : "".s
+                var href     = hrefOpt? hrefOpt&.getString() : "".s
                 var titleOpt = node.attr("title")
-                var title    = !!titleOpt? titleOpt&.getString() : "".s
+                var title    = titleOpt? titleOpt&.getString() : "".s
                 if !title.empty() {
                     _os << "<a class=\""
                         << MK_A
@@ -362,8 +362,8 @@ pub class MdRenderer {
                 var src      = node.text()
                 var altOpt   = node.attr("alt")
                 var titleOpt = node.attr("title")
-                var alt   = !!altOpt   ? altOpt&.getString()   : "".s
-                var title = !!titleOpt ? titleOpt&.getString() : "".s
+                var alt   = altOpt   ? altOpt&.getString()   : "".s
+                var title = titleOpt ? titleOpt&.getString() : "".s
                 if (!title.empty()) {
                     _os << "<img class=\""
                         << MK_IMG
