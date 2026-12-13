@@ -280,7 +280,7 @@ pub class MdRenderer {
     func renderInline(node: &const MdInlineNode): void {
         switch (node.kind()) {
             case MdInline.Text => {
-                escapeHtml(_os, node.text())
+                escapeHtml(_os, node.getText())
             }
             case MdInline.SoftBreak => {
                 _os << '\n'
@@ -292,7 +292,7 @@ pub class MdRenderer {
                 _os << "<code class=\""
                     << MK_CODE
                     << "\">"
-                escapeHtml(_os, node.text())
+                escapeHtml(_os, node.getText())
                 _os << "</code>"
             }
             case MdInline.Strong => {
@@ -359,7 +359,7 @@ pub class MdRenderer {
                 _os << "</a>"
             }
             case MdInline.Image => {
-                var src      = node.text()
+                var src      = node.getText()
                 var altOpt   = node.attr("alt")
                 var titleOpt = node.attr("title")
                 var alt   = altOpt   ? altOpt&.getString()   : "".s
@@ -395,7 +395,7 @@ pub class MdRenderer {
 
     /// Render inline content verbatim (for code blocks — no span wrapping, only HTML escaping).
     func renderInlineRaw(node: &const MdInlineNode): void {
-        escapeHtml(_os, node.text())
+        escapeHtml(_os, node.getText())
     }
 }
 
@@ -414,7 +414,7 @@ test "renderer - render wraps in mk-doc div" {
 
 test "renderer - heading h1" {
     var node = MdBlockNode.heading(1)
-    node.addInline(MdInlineNode.text(String("Title")))
+    node.addInline(MdInlinenode.getText(String("Title")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderBlock(&node)
@@ -426,7 +426,7 @@ test "renderer - heading h1" {
 
 test "renderer - heading h2" {
     var node = MdBlockNode.heading(2)
-    node.addInline(MdInlineNode.text(String("Section")))
+    node.addInline(MdInlinenode.getText(String("Section")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderBlock(&node)
@@ -437,7 +437,7 @@ test "renderer - heading h2" {
 
 test "renderer - heading h6" {
     var node = MdBlockNode.heading(6)
-    node.addInline(MdInlineNode.text(String("Small")))
+    node.addInline(MdInlinenode.getText(String("Small")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderBlock(&node)
@@ -448,7 +448,7 @@ test "renderer - heading h6" {
 
 test "renderer - paragraph" {
     var node = MdBlockNode.paragraph()
-    node.addInline(MdInlineNode.text(String("Hello paragraph.")))
+    node.addInline(MdInlinenode.getText(String("Hello paragraph.")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderBlock(&node)
@@ -459,7 +459,7 @@ test "renderer - paragraph" {
 
 test "renderer - code block with language" {
     var node = MdBlockNode.codeBlock(String("rust"))
-    node.addInline(MdInlineNode.text(String("fn main() {}")))
+    node.addInline(MdInlinenode.getText(String("fn main() {}")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderBlock(&node)
@@ -471,7 +471,7 @@ test "renderer - code block with language" {
 
 test "renderer - code block without language" {
     var node = MdBlockNode.codeBlock()
-    node.addInline(MdInlineNode.text(String("plain code")))
+    node.addInline(MdInlinenode.getText(String("plain code")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderBlock(&node)
@@ -491,9 +491,9 @@ test "renderer - horizontal rule" {
 test "renderer - bullet list with items" {
     var list = MdBlockNode.bulletList()
     var item1 = MdBlockNode.listItem()
-    item1.addInline(MdInlineNode.text(String("alpha")))
+    item1.addInline(MdInlinenode.getText(String("alpha")))
     var item2 = MdBlockNode.listItem()
-    item2.addInline(MdInlineNode.text(String("beta")))
+    item2.addInline(MdInlinenode.getText(String("beta")))
     list.addBlock(&&item1)
     list.addBlock(&&item2)
     var out = String()
@@ -509,7 +509,7 @@ test "renderer - bullet list with items" {
 test "renderer - ordered list default start has no start attribute" {
     var list = MdBlockNode.orderedList(1)
     var item = MdBlockNode.listItem()
-    item.addInline(MdInlineNode.text(String("first")))
+    item.addInline(MdInlinenode.getText(String("first")))
     list.addBlock(&&item)
     var out = String()
     var renderer = MdRenderer(&out)
@@ -521,7 +521,7 @@ test "renderer - ordered list default start has no start attribute" {
 test "renderer - ordered list non-1 start emits start attribute" {
     var list = MdBlockNode.orderedList(3)
     var item = MdBlockNode.listItem()
-    item.addInline(MdInlineNode.text(String("third")))
+    item.addInline(MdInlinenode.getText(String("third")))
     list.addBlock(&&item)
     var out = String()
     var renderer = MdRenderer(&out)
@@ -532,7 +532,7 @@ test "renderer - ordered list non-1 start emits start attribute" {
 test "renderer - blockquote wraps children" {
     var bq = MdBlockNode.blockquote()
     var p = MdBlockNode.paragraph()
-    p.addInline(MdInlineNode.text(String("quoted")))
+    p.addInline(MdInlinenode.getText(String("quoted")))
     bq.addBlock(&&p)
     var out = String()
     var renderer = MdRenderer(&out)
@@ -548,14 +548,14 @@ test "renderer - table with thead and tbody" {
     var head  = MdBlockNode.tableHead()
     var hrow  = MdBlockNode.tableRow()
     var hcell = MdBlockNode.tableCell(true)
-    hcell.addInline(MdInlineNode.text(String("Name")))
+    hcell.addInline(MdInlinenode.getText(String("Name")))
     hrow.addBlock(&&hcell)
     head.addBlock(&&hrow)
     table.addBlock(&&head)
     var body  = MdBlockNode.tableBody()
     var brow  = MdBlockNode.tableRow()
     var bcell = MdBlockNode.tableCell(false)
-    bcell.addInline(MdInlineNode.text(String("Alice")))
+    bcell.addInline(MdInlinenode.getText(String("Alice")))
     brow.addBlock(&&bcell)
     body.addBlock(&&brow)
     table.addBlock(&&body)
@@ -581,7 +581,7 @@ test "renderer - html block raw passthrough" {
 }
 
 test "renderer - inline text" {
-    var node = MdInlineNode.text(String("Hello!"))
+    var node = MdInlinenode.getText(String("Hello!"))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -589,7 +589,7 @@ test "renderer - inline text" {
 }
 
 test "renderer - inline text html escaping" {
-    var node = MdInlineNode.text(String("a < b & c > d"))
+    var node = MdInlinenode.getText(String("a < b & c > d"))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -627,7 +627,7 @@ test "renderer - inline hard break" {
 
 test "renderer - inline strong" {
     var node = MdInlineNode(MdInline.Strong)
-    node.addChild(MdInlineNode.text(String("bold text")))
+    node.addChild(MdInlinenode.getText(String("bold text")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -638,7 +638,7 @@ test "renderer - inline strong" {
 
 test "renderer - inline emphasis" {
     var node = MdInlineNode(MdInline.Emphasis)
-    node.addChild(MdInlineNode.text(String("italic text")))
+    node.addChild(MdInlinenode.getText(String("italic text")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -649,7 +649,7 @@ test "renderer - inline emphasis" {
 
 test "renderer - inline strong emphasis" {
     var node = MdInlineNode(MdInline.StrongEmphasis)
-    node.addChild(MdInlineNode.text(String("both")))
+    node.addChild(MdInlinenode.getText(String("both")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -661,7 +661,7 @@ test "renderer - inline strong emphasis" {
 
 test "renderer - inline strikethrough" {
     var node = MdInlineNode(MdInline.Strikethrough)
-    node.addChild(MdInlineNode.text(String("deleted")))
+    node.addChild(MdInlinenode.getText(String("deleted")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -673,7 +673,7 @@ test "renderer - inline strikethrough" {
 test "renderer - inline link without title" {
     var node = MdInlineNode(MdInline.Link)
     node.attr("href", String("https://example.com"))
-    node.addChild(MdInlineNode.text(String("click me")))
+    node.addChild(MdInlinenode.getText(String("click me")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -688,7 +688,7 @@ test "renderer - inline link with title" {
     var node = MdInlineNode(MdInline.Link)
     node.attr("href", String("https://example.com"))
     node.attr("title", String("Visit site"))
-    node.addChild(MdInlineNode.text(String("link")))
+    node.addChild(MdInlinenode.getText(String("link")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)

@@ -1,0 +1,344 @@
+import { Markdown } from "../index.cxy"
+
+func main(): !void {
+    var md = Markdown()
+    var out = String()
+
+    var readme = """# js-test — Dependency-Free Web API, CLI & System Testing Framework
+
+    A modern, dependency-free testing framework for Cxy and web applications. It provides unified testing across:
+    - **HTTP & REST APIs**: Requests, authentication, cookie jars, and rich diagnostic assertions (`check`, `equals`, `has`, `hasnt`, `jcheck`).
+    - **CLI Applications**: Subprocess invocation, exit codes, and output verification.
+    - **Service Topology**: Hermetic background dependencies (scratch PostgreSQL per suite, Redis with `flushdb()`, SQLite, and Docker containers).
+    - **Process Supervision**: Ephemeral port allocation, readiness polling, and log streaming into test run artifacts.
+    - **Embedded Mock Servers**: Zero-npm HTTP and WebSocket mock servers for webhooks, external workers, and OAuth providers.
+    - **Multi-Engine Browser Validation**: Real browser automation for Chromium (via native WebSocket CDP) and Safari (via native `/usr/bin/safaridriver`), with computed geometry box-model assertions and failure screenshots.
+    - **Fast SSR DOM Validation**: Semantic HTML5 parsing, illegal tag nesting detection (e.g. nested `<a>` or `<button>`), and icon sprite verification.
+
+    > **New here?** See [`GUIDE.md`](./GUIDE.md) for a practical, example-first walkthrough for writing tests.
+
+    ---
+
+    ## 1. Zero-npm Philosophy
+
+    `js-test` requires **zero npm packages** and no `node_modules` directory:
+    - Runs natively on **Node.js (>= 20)** and **Bun**.
+      - `SqliteService` additionally requires **Node.js >= 22.5** for the built-in `node:sqlite` module.
+    - Uses platform built-ins: `node:test`, `node:assert/strict`, `node:child_process`, `node:http`, `node:net`, `globalThis.fetch`, and `globalThis.WebSocket`.
+    - Eliminates dependency bloat, security vulnerabilities, and package manager lockfile churn.
+
+    ---
+
+    ## 2. Installation & Usage in Cxy Projects
+
+    ### 2.1 Add as a Development Dependency
+    Declare `js-test` in your consuming application's `Cxyfile.yaml`:
+
+    ```yaml
+    dev-dependencies:
+      - name: js-test
+        repository: https://github.com/cxy-lang/js-test.git
+        version: '^0.1.0'
+    ```
+
+    Run `cxy package install` to fetch the package into `CXY_PACKAGES_DIR`.
+
+    ### 2.2 Running Tests
+
+    #### Option A: Direct Script Delegation (Zero Configuration)
+    Because `js-test` exports its runner script with `export: true`, you can run it immediately without modifying your local scripts:
+
+    ```bash
+    cxy package run @js-test test -- -s auth -f "login"
+    ```
+
+    #### Option B: Local Project Shorthand
+    Add a local script shorthand in your project's `Cxyfile.yaml`:
+
+    ```yaml
+    scripts:
+      test: cxy package run @js-test test -- "$@"
+    ```
+
+    Then invoke tests using standard Cxy commands:
+
+    ```bash
+    # Run all test suites
+    cxy package run test
+
+    # Filter by suite name (regex on file path)
+    cxy package run test -- -s auth
+
+    # Filter by check name (regex on subtest or assertion title)
+    cxy package run test -- -f "login"
+
+    # Run browser tests with a specific engine
+    cxy package run test -- --browser safari
+
+    # Watch mode (automatically rerun on file changes)
+    cxy package run test -- --watch
+    ```
+
+    ### 2.3 Run Artifacts & Reporters
+
+    Every invocation creates a single run directory under `.cxy/build/tests/run-<timestamp>-<pid>/`, holding server logs (`logs/`), failure screenshots (`screenshots/`), and any reporter output. Old runs are pruned automatically, keeping the newest `JS_TEST_KEEP_RUNS` (default 5).
+
+    ```bash
+    # Override the artifacts base directory
+    cxy package run test -- --artifacts-dir /tmp/js-test-artifacts
+
+    # Write structured results to files (stdout stays `spec`)
+    cxy package run test -- --reporter tap --reporter json
+
+    # Silence stdout (requires at least one --reporter)
+    cxy package run test -- --stdout none --reporter json
+    ```
+
+    - `--stdout <spec|tap|dot|json|junit|none>` — stdout reporter (default `spec`).
+    - `--reporter <spec|tap|dot|json|junit|<path>>` — repeatable; writes `<runDir>/results.<ext>`.
+    - `--artifacts-dir <path>` — base directory (default `.cxy/build/tests`).
+    - `JS_TEST_KEEP_RUNS` — number of runs to keep (default 5).
+
+    ### 2.4 Project Configuration & Memory Analysis
+
+    An optional `test.config.mjs` at the repository root sets project-wide defaults (merged over built-ins; CLI flags win):
+
+    ```javascript
+    export default {
+        binary: "./.cxy/build/my-server",
+        cli: "./.cxy/build/my-cli",
+        artifactsDir: "./.cxy/build/tests",
+        keepRuns: 5,
+        reporters: ["json"],
+        memory: { failOn: "watch" }
+    };
+    ```
+
+    When the server under test is a Cxy binary built with memory tracing, js-test drives `cxy utils mem` automatically: it marks a baseline at boot and analyzes at close, writing findings to `<runDir>/<name>-memory-<pid>.txt`. The harness is **disabled when `cxy` is unavailable**; `--no-memory` turns it off.
+
+    Each run also writes `manifest.json` (run id, timings, config, counts, artifacts), and failing assertions archive the full response under `<runDir>/failures/`.
+
+    ---
+
+    ## 3. Transparent Module Resolution (`import from "js-test"`)
+
+    You don't need `package.json` or local symlinks in your tests. When `bin/runner.mjs` starts, it automatically registers an ESM loader hook that maps bare specifiers:
+
+    ```javascript
+    import { createSuite, PostgresService, MockHttpServer } from "js-test";
+    import test from "node:test";
+    import assert from "node:assert/strict";
+    ```
+
+    The hook resolves `"js-test"` and `"js-test/*"` directly against `${CXY_PACKAGE_DIR}/src/index.mjs`.
+
+    ---
+
+    ## 4. Writing Test Suites
+
+    ### 4.1 Complete Web API & Server Lifecycle Example
+
+    ```javascript
+    import test from "node:test";
+    import { createSuite, PostgresService } from "js-test";
+
+    test("User API Suite", async (t) => {
+        // 1. Define isolated service topology
+        const db = new PostgresService({
+            command: ["docker", "exec", "postgres-test", "psql"],
+            user: "postgres",
+            seed: ["CREATE TABLE users (id serial primary key, username text, role text)"]
+        });
+
+        // 2. Configure the server under test with dynamic port allocation
+        const suite = await createSuite(t, {
+            services: [db],
+            binary: "./.cxy/build/my-server",
+            args: (port) => ["--port", port, "--db-url", db.getConnectionUrl()],
+            healthCheck: "/healthz"
+        });
+
+        // 3. Test HTTP API with diagnostic assertions
+        await t.test("register new user", async () => {
+            const res = await suite.post("/api/v1/users", {
+                username: "carter",
+                role: "admin"
+            });
+
+            // Diagnostic check: prints status mismatch + response body snippet on failure
+            suite.check("create user succeeds", 201, res);
+            suite.equals("assigned role", "admin", res.json.role);
+        });
+
+        await t.test("query database directly", async () => {
+            const count = await db.scalar("SELECT count(*) FROM users WHERE username = 'carter'");
+            suite.equals("user persisted in db", "1", count);
+        });
+    });
+    ```
+
+    ### 4.2 Service Topology (M2)
+
+    Services can be declared and managed directly with `ServiceManager`. (The `createSuite` helper that wires services to a server under test arrives in M3.)
+
+    ```javascript
+    import test from "node:test";
+    import assert from "node:assert/strict";
+    import { ServiceManager, PostgresService, RedisService } from "js-test";
+
+    test("services are provisioned, used, and torn down", async (t) => {
+        const pg = new PostgresService({
+            command: ["docker", "exec", "test-postgres", "psql"],
+            user: "postgres",
+            seed: ["CREATE TABLE items (id serial primary key, name text not null)"]
+        });
+        const redis = new RedisService({ db: 15 });
+
+        const services = new ServiceManager([pg, redis]);
+        const env = await services.start();   // { DATABASE_URL, REDIS_URL }
+        t.after(() => services.stop());
+
+        await pg.exec("INSERT INTO items (name) VALUES ('widget')");
+        assert.deepEqual(await pg.query("SELECT name FROM items"), [{ name: "widget" }]);
+
+        await services.reset();               // clears tables/keys between subtests
+    });
+    ```
+
+    Each service exposes `probe()` so a suite can skip cleanly when its infrastructure is unavailable:
+
+    ```javascript
+    const probe = await pg.probe();
+    if (!probe.available) return t.skip(probe.reason);
+    ```
+
+    ---
+
+    ## 5. Core Capabilities & Modules
+
+    ### 5.1 Process Supervision (`ServerHarness`)
+    - Allocates dynamic, collision-free TCP ports using `node:net`.
+    - Launches application binaries with injected environment variables and CLI arguments.
+    - Polls readiness via TCP socket connection or HTTP healthcheck endpoint (`/healthz`).
+    - Captures and multiplexes `stdout`/`stderr` into timestamped log files in `.cxy/build/tests/<run-id>/`.
+    - Ensures graceful shutdown with `SIGTERM` and `SIGKILL` timeout fallback.
+
+    ### 5.2 Service Topology (`ServiceManager`, `PostgresService`, `RedisService`, `SqliteService`, `ContainerService`)
+    All services share a common lifecycle contract — `start()`, `stop()`, `reset()`, `getConnectionUrl()`, `getEnv()` — and are orchestrated by `ServiceManager`, which starts them, merges their environment for the application under test, fans out `reset()` between subtests, and stops them in reverse order (with process-exit cleanup).
+
+    - **`PostgresService`**:
+      - Drives a configurable command prefix — `["docker","exec","<container>","psql"]` or `["psql"]` — so Docker is optional.
+      - Creates an isolated scratch database per suite (`test_db_<suite>_<pid>_<rand>`) and drops it on `stop()`.
+      - Helpers: `await pg.query("SELECT ...")` (rows as objects via `json_agg`), `await pg.scalar("SELECT ...")`, `await pg.exec("...")`, and a safe `pg.sql` tagged template.
+      - Seeds via `seed: [...]` statements and `migrations: [...]` files.
+    - **`RedisService`**:
+      - Zero-dependency RESP2 client over `node:net` (no `redis-cli` required).
+      - `flushdb()` / `reset()` clears the selected database; injects `REDIS_URL`.
+    - **`SqliteService`**:
+      - File-backed scratch database on the built-in `node:sqlite` module.
+      - Instant `reset()` via a pristine template-file clone.
+    - **`ContainerService`**:
+      - Generic Docker/Podman orchestrator with runtime auto-detection, port mapping, and healthcheck polling (`running`, `tcp`, `exec`, `health`).
+    - **Actionable failures**: every service raises `ServiceStartError` with the failing command, exit code, stderr tail, and a remediation hint. `probe()` lets a test skip cleanly when infrastructure is absent.
+
+    ### 5.3 HTTP Client & Assertions (`ApiClient`)
+    - Methods: `call`, `get`, `post`, `put`, `patch`, `delete` — built on `globalThis.fetch`.
+    - Automatic `CookieJar` session persistence (`Set-Cookie` → `Cookie`).
+    - Built-in Bearer and Basic auth helpers (`suite.bearer(token)`, `suite.basic(user, pass)`).
+    - `ApiResponse` exposes `status`, `headers`, `text`/`body`, `json`, `ok`, and `url`.
+    - **Diagnostic assertion helpers** (also available directly on the suite):
+      - `check(name, wantStatus, res)`: Verifies HTTP status code; prints status mismatch and truncated body preview on failure.
+      - `equals(name, want, got)`: Formats clear value comparison failures.
+      - `has(name, substring, res)`: Asserts presence of substring in body.
+      - `hasnt(name, substring, res)`: Asserts absence of substring with surrounding context.
+      - `jcheck(name, predicate, res)`: Evaluates a boolean predicate on the parsed JSON body.
+    - **Streaming**: `suite.sse(path)` returns an SSE stream (`next`, `waitFor`, `close`); `suite.ws(path)` returns a WebSocket client (`open`, `send`, `next`, `waitFor`, `close`), both with timeout protection.
+
+    ### 5.4 CLI Testing (`CliRunner`)
+    - Runs an application CLI as a subprocess, forwarding the server base URL (`BASE_URL`) and auth token (`AUTH_TOKEN`) via environment variables (names configurable; an optional `tokenArg` appends the token as a flag).
+    - Captures `code`, `stdout`, `stderr`, and `output`; enforces a timeout that returns `timedOut: true` rather than hanging.
+      ```javascript
+      const { code, output } = await suite.cli(["project", "list"], { token });
+      suite.equals("cli exit success", 0, code);
+      suite.has("cli lists a project", "acme/backend", { text: output });
+      ```
+
+    ### 5.5 Embedded Mock Servers (`MockHttpServer` & `MockWsServer`)
+    - Zero-dependency mock HTTP server on `node:http`, bound to an ephemeral port.
+    - Routes keyed by `"METHOD /path"` (with `*` wildcards); static JSON/text bodies or dynamic handlers.
+    - Records every request (`requests`, `lastRequest`, `requestsFor`) for verification:
+      ```javascript
+      const mock = await suite.mockHttp({
+          "POST /webhooks/incoming": (req) => ({ status: 200, body: { received: true } })
+      });
+
+      // Later in the test:
+      mock.assertCalled("POST /webhooks/incoming", 1);
+      suite.equals("webhook event", "push", mock.lastRequest.json.event);
+      ```
+    - `MockWsServer` simulates an external WebSocket peer with `send`, `waitFor`, and `assertReceived`.
+
+    ### 5.6 Real Browser Automation (`Browser` + Chromium & Safari engines)
+    - Engine-agnostic `Browser` base class with a `Browser.launch()` factory.
+    - **Chromium (default)**: launches an isolated, headless Chromium / Chrome / Edge / `chrome-headless-shell` with a throwaway `--user-data-dir` and drives it over the Chrome DevTools Protocol via native `WebSocket`. It never touches your real browser.
+    - **Safari (opt-in)**: drives W3C WebDriver over native `fetch()` against `/usr/bin/safaridriver` (requires a one-time `safaridriver --enable`). It takes over the running Safari, so it only runs when requested with `--browser safari`.
+    - **Computed Geometry Box-Model Checks**:
+      ```javascript
+      const browser = await suite.browser();          // chromium (headless, isolated)
+      const page = await browser.newPage();
+      await page.goto(`${suite.base}/items`);
+
+      const box = await page.getBox(".item-card");
+      await page.checkBox("card stretches full width", box, (b) => b.width > 500);
+      ```
+    - **Computed Style Checks** (resolved values; camelCased keys):
+      ```javascript
+      const style = await page.getStyle(".btn-primary");
+      await page.checkStyle("button is blue", ".btn-primary", (s) => s.backgroundColor === "rgb(0, 123, 255)");
+      ```
+    - **Failure Screenshots**: `page.check`/`page.checkBox` capture a `.png` into the run artifacts on failure.
+    - **Console & Error Interception**: fails the test if `console.error` or `window.onerror` fires in the browser.
+
+    ### 5.7 Fast SSR & DOM Structural Validation (`validateHtml`)
+    - Pure-function, in-memory HTML parser + validator (< 5ms per page, no browser).
+    - **Illegal nesting**: nested `<a>`, nested `<button>`, nested `<form>`, and interactive content inside `<a>`.
+    - **Icon sprite integrity**: every `<use href="…#name">` must resolve to a `<symbol id="name">` in the sprite.
+    - **Props validation**: `<script type="application/json">` blocks must parse and must not leak a `sensitiveKeys` denylist.
+    - **Asset bounds**: unauthorized CDN hosts (unpkg/jsdelivr/cdnjs) plus opt-in CSRF-token and module-script checks.
+      ```javascript
+      const report = validateHtml(res.text, { sprite, sensitiveKeys: ["password"], requireCsrf: true });
+      assert.deepEqual(report.violations, []);
+      ```
+
+    ---
+
+    ## 6. Project Architecture
+
+    ```
+    js-test/
+    ├── bin/
+    │   └── runner.mjs            # CLI test runner entrypoint
+    ├── docs/
+    │   ├── DESIGN.md             # In-depth architectural design specification
+    │   └── FEATURES.md           # Milestone roadmap & feature matrix
+    ├── src/
+    │   ├── index.mjs             # Public API entrypoint
+    │   ├── register.mjs          # Zero-npm ESM loader hook for "js-test" resolution
+    │   ├── suite.mjs             # Suite lifecycle coordinator & assertions
+    │   ├── client/               # ApiClient, CookieJar & SSE/WebSocket clients
+    │   ├── services/             # PostgresService, RedisService, ContainerService
+    │   ├── harness/              # ServerHarness, ephemeral ports, process supervision
+    │   ├── mock/                 # MockHttpServer, MockWsServer
+    │   ├── browser/              # BrowserHarness (Chromium CDP, Safari WebDriver)
+    │   └── dom/                  # Fast HTML5 parser & semantic structural validator
+    ├── Cxyfile.yaml              # Package manifest exporting "test" script
+    └── README.md                 # Framework guide & documentation
+    ```
+"""
+
+    md.toHtml(&out, strview(readme))
+
+    println("=== Rendered HTML ===")
+    println(out)
+    println("=== Done ===")
+}

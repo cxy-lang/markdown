@@ -331,3 +331,31 @@ End of document."""
     md.toHtml(&out, strview(input))
     ok!(out == expected)
 }
+
+test "toHtml - bracketed text without link destination" {
+    var md  = Markdown()
+    var out = String()
+    md.toHtml(&out, "Use Vector[T] and [note] here".s)
+    ok!(out == "<div class=\"mk-doc\">\n<p class=\"mk-p\">Use Vector[T] and [note] here</p>\n</div>\n")
+}
+
+test "toHtml - unclosed bracket and nested inline in brackets" {
+    var md  = Markdown()
+    var out = String()
+    md.toHtml(&out, "open [text and [**bold**] and [see [link](https://example.com)]".s)
+    ok!(out == "<div class=\"mk-doc\">\n<p class=\"mk-p\">open [text and [<strong class=\"mk-strong\">bold</strong>] and [see <a class=\"mk-a\" href=\"https://example.com\">link</a>]</p>\n</div>\n")
+}
+
+test "toHtml - image syntax without destination or unclosed" {
+    var md  = Markdown()
+    var out = String()
+    md.toHtml(&out, "![alt] and ![unclosed and ![**bold**]".s)
+    ok!(out == "<div class=\"mk-doc\">\n<p class=\"mk-p\">![alt] and ![unclosed and ![<strong class=\"mk-strong\">bold</strong>]</p>\n</div>\n")
+}
+
+test "toHtml - brackets inside bold and bare closing bracket" {
+    var md  = Markdown()
+    var out = String()
+    md.toHtml(&out, "**[a]** and **![b]** and bare ]".s)
+    ok!(out == "<div class=\"mk-doc\">\n<p class=\"mk-p\"><strong class=\"mk-strong\">[a]</strong> and <strong class=\"mk-strong\">![b]</strong> and bare ]</p>\n</div>\n")
+}

@@ -12,6 +12,12 @@ builds:
     flags:
       - --memory-trace
 
+  example-readme:
+    entry: examples/readme.cxy
+    output: readme
+    flags:
+      - --memory-trace
+
 dependencies: []
 
 tests:
@@ -32,4 +38,3 @@ scripts:
         cd {{BUILD_DIR}}
         ./markdown
       )
-

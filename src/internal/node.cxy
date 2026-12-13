@@ -85,7 +85,7 @@ pub class MdInlineNode {
     const func kind() => _kind
 
     @inline
-    const func text() => _text != null? _text.s() : "".s
+    const func getText() => _text != null? _text.s() : "".s
 
     @inline
     func attr(key: string, value: String) {

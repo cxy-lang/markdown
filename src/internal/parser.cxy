@@ -85,6 +85,12 @@ class InlineParser {
             return _scanLink()
         }
 
+        // Lone ']' outside a link — consume as plain text
+        if (c == ']' as char) {
+            _advance()
+            return MdInlineNode.text("]".S)
+        }
+
         // Inline HTML: <tag ...>
         if (c == '<' as char) {
             return _scanInlineHtml()
@@ -198,6 +204,7 @@ class InlineParser {
     }
 
     - func _scanLink(): !MdInlineNode {
+        var start = _pos
         _advance() // consume '['
         // Collect link text (may contain nested inline spans)
         var textNode = MdInlineNode(MdInline.Link)
@@ -206,14 +213,18 @@ class InlineParser {
             if (!child.empty())
                 textNode.addChild(&&child)
         }
-        if (_isAtEnd())
+        if (_isAtEnd()) {
+            _pos = start + 1
             return MdInlineNode.text(String("["))
+        }
 
         _advance() // consume ']'
 
         // Expect '('
-        if (_peek() != '(' as char)
+        if (_peek() != '(' as char) {
+            _pos = start + 1
             return MdInlineNode.text(String("["))
+        }
 
         _advance() // consume '('
         var link = _scanLinkDest()
@@ -224,18 +235,23 @@ class InlineParser {
     }
 
     - func _scanImage(): !MdInlineNode {
+        var start = _pos
         _advance() // '!'
         _advance() // '['
         var alt = String()
         while (!_isAtEnd() && _peek() != ']' as char) {
             alt << _advance()
         }
-        if (_isAtEnd())
+        if (_isAtEnd()) {
+            _pos = start + 2
             return MdInlineNode.text(String("!["))
+        }
 
         _advance() // ']'
-        if (_peek() != '(' as char)
+        if (_peek() != '(' as char) {
+            _pos = start + 2
             return MdInlineNode.text(String("!["))
+        }
 
         _advance() // '('
         var link = _scanLinkDest()
