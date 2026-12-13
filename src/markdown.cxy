@@ -24,6 +24,11 @@ pub struct MarkdownConfig {
     /// If true, file I/O is opened in non-blocking mode, suitable for use
     /// inside coroutine or async contexts.
     nonBlocking: bool = false
+
+    /// If true, the output is safe to show text from people or models in a page: raw HTML is
+    /// written as text, and links and images keep only http(s), mailto and relative URLs,
+    /// escaped (another link shows as its text, another image as its alt text).
+    safe: bool = false
 }
 
 // ---------------------------------------------------------------------------
@@ -48,6 +53,22 @@ pub class Markdown {
     const func config() => &_config
 
     // -----------------------------------------------------------------------
+    // toInlineHtml — string source → inline HTML, no block elements
+    // -----------------------------------------------------------------------
+
+    /// Parse `source` and write only its inline content (no `mk-doc` div, paragraphs or lists),
+    /// for text inside a label or a button. Blocks are joined by a space.
+    ///
+    /// Example:
+    ///   md.toInlineHtml(&out, "Use `Vector[T]` **here**".s)
+    func toInlineHtml(os: &OutputStream, source: strview): !void {
+        var parser   = MdParser(source)
+        var doc      = parser.parse()
+        var renderer = MdRenderer(os, _config.safe)
+        renderer.renderInlineOnly(&doc)
+    }
+
+    // -----------------------------------------------------------------------
     // toHtml — string source → OutputStream
     // -----------------------------------------------------------------------
 
@@ -60,7 +81,7 @@ pub class Markdown {
     func toHtml(os: &OutputStream, source: strview): !void {
         var parser   = MdParser(source)
         var doc      = parser.parse()
-        var renderer = MdRenderer(os)
+        var renderer = MdRenderer(os, _config.safe)
         renderer.render(&doc)
     }
 
@@ -80,7 +101,7 @@ pub class Markdown {
         fis.readAll(&content)
         var parser   = MdParser(content.s())
         var doc      = parser.parse()
-        var renderer = MdRenderer(os)
+        var renderer = MdRenderer(os, _config.safe)
         renderer.render(&doc)
     }
 
@@ -358,4 +379,62 @@ test "toHtml - brackets inside bold and bare closing bracket" {
     var out = String()
     md.toHtml(&out, "**[a]** and **![b]** and bare ]".s)
     ok!(out == "<div class=\"mk-doc\">\n<p class=\"mk-p\"><strong class=\"mk-strong\">[a]</strong> and <strong class=\"mk-strong\">![b]</strong> and bare ]</p>\n</div>\n")
+}
+
+test "toHtml - safe mode writes raw HTML as text" {
+    var md  = Markdown(MarkdownConfig{ safe: true })
+    var out = String()
+    md.toHtml(&out, "Hi <script>alert(1)</script> there".s)
+    ok!(!out.contains("<script>"), out.str())
+    ok!(out.contains("&lt;script&gt;"), out.str())
+}
+
+test "toHtml - safe mode escapes an HTML block" {
+    var md  = Markdown(MarkdownConfig{ safe: true })
+    var out = String()
+    md.toHtml(&out, "<div onclick=\"x()\">\nhello\n</div>\n".s)
+    ok!(!out.contains("<div onclick"), out.str())
+    ok!(out.contains("&lt;div"), out.str())
+}
+
+test "toHtml - safe mode keeps http, mailto and relative links, escaped" {
+    var md  = Markdown(MarkdownConfig{ safe: true })
+    var out = String()
+    md.toHtml(&out, "[a](https://example.com/?q=\"x\") [b](mailto:me@example.com) [c](docs/x.md) [d](#top)".s)
+    ok!(out.contains("href=\"https://example.com/?q=&quot;x&quot;\""), out.str())
+    ok!(out.contains("href=\"mailto:me@example.com\""), out.str())
+    ok!(out.contains("href=\"docs/x.md\""), out.str())
+    ok!(out.contains("href=\"#top\""), out.str())
+}
+
+test "toHtml - safe mode drops a javascript link and keeps its text" {
+    var md  = Markdown(MarkdownConfig{ safe: true })
+    var out = String()
+    md.toHtml(&out, "[click](JavaScript:alert(1)) and ![pic](data:image/png;base64,AA)".s)
+    ok!(!out.contains("<a "), out.str())
+    ok!(!out.contains("<img"), out.str())
+    ok!(out.contains("click"), out.str())
+    ok!(out.contains("pic"), out.str())
+}
+
+test "toHtml - safe mode leaves code spans and blocks as they were" {
+    var md  = Markdown(MarkdownConfig{ safe: true })
+    var out = String()
+    md.toHtml(&out, "Use `Vector[T]` and `<b>`\n\n```\nif a < b {}\n```\n".s)
+    ok!(out.contains("&lt;b&gt;"), out.str())
+    ok!(out.contains("if a &lt; b {}"), out.str())
+}
+
+test "toHtml - without safe mode raw HTML still passes through" {
+    var md  = Markdown()
+    var out = String()
+    md.toHtml(&out, "Hi <b>there</b>".s)
+    ok!(out.contains("<b>there</b>"), out.str())
+}
+
+test "toInlineHtml - inline content only, blocks joined by a space" {
+    var md  = Markdown(MarkdownConfig{ safe: true })
+    var out = String()
+    md.toInlineHtml(&out, "Use `Vector[T]` **here**\n\n- one\n- two <i>".s)
+    ok!(out == "Use <code class=\"mk-code\">Vector[T]</code> <strong class=\"mk-strong\">here</strong> one two &lt;i&gt;", out.str())
 }

@@ -620,21 +620,21 @@ test "inline parser - plain text" {
     var nodes = ip.parse() catch Vector[MdInlineNode]()
     ok!(nodes.size() == 1)
     ok!(nodes.[0].kind() == MdInline.Text)
-    ok!(nodes.[0].text().contains("hello world"))
+    ok!(nodes.[0].getText().contains("hello world"))
 }
 
 test "inline parser - inline code" {
     var ip = InlineParser("`code`")
     var nodes = ip.parse() catch Vector[MdInlineNode]()
     ok!(nodes.[0].kind() == MdInline.Code)
-    ok!(nodes.[0].text().contains("code"))
+    ok!(nodes.[0].getText().contains("code"))
 }
 
 test "inline parser - double-backtick code preserves inner backtick" {
     var ip = InlineParser("`` a`b ``")
     var nodes = ip.parse() catch Vector[MdInlineNode]()
     ok!(nodes.[0].kind() == MdInline.Code)
-    ok!(nodes.[0].text().contains("a`b"))
+    ok!(nodes.[0].getText().contains("a`b"))
 }
 
 test "inline parser - strong star" {
@@ -703,7 +703,7 @@ test "inline parser - image src and alt" {
     ok!(nodes.[0].kind() == MdInline.Image)
     var alt = nodes.[0].attr("alt")
     ok!(!!alt && alt&.getString().contains("alt text"))
-    ok!(nodes.[0].text().contains("img.png"))
+    ok!(nodes.[0].getText().contains("img.png"))
 }
 
 test "inline parser - image with title" {
@@ -726,7 +726,7 @@ test "inline parser - escaped character" {
     var ip = InlineParser("\\*not bold\\*")
     var nodes = ip.parse() catch Vector[MdInlineNode]()
     ok!(nodes.[0].kind() == MdInline.Text)
-    ok!(nodes.[0].text().contains("*"))
+    ok!(nodes.[0].getText().contains("*"))
 }
 
 test "inline parser - inline html tag" {
@@ -820,7 +820,7 @@ test "parser - fenced code block inline content" {
             ok!(!block.inlines().empty())
             for (const il, j: block.inlines()) {
                 if (j == 0) {
-                    ok!(il.text().contains("fn foo() {}"))
+                    ok!(il.getText().contains("fn foo() {}"))
                 }
             }
         }

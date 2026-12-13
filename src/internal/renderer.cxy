@@ -35,9 +35,22 @@ pub const MK_TD           = "mk-td"
 
 pub class MdRenderer {
     - _os: &OutputStream
+    // Safe mode: raw HTML is written as text, and a link or image keeps only a URL that is
+    // http(s), mailto or relative, escaped. For text from people or models that a page shows.
+    - _safe: bool
+    // While rendering inline only: whether a block's content was written yet.
+    - _joined: bool
 
     func `init`(os: &OutputStream) {
         _os = os
+        _safe = false
+        _joined = false
+    }
+
+    func `init`(os: &OutputStream, safe: bool) {
+        _os = os
+        _safe = safe
+        _joined = false
     }
 
     func render(doc: &const MdBlockNode) {
@@ -76,6 +89,41 @@ pub class MdRenderer {
             case MdBlock.HtmlBlock     => renderHtmlBlock(node)
             default => {}
         }
+    }
+
+    /// Only the inline content of `doc`, with no block elements, for a label or a button:
+    /// blocks are joined by a space, and a code block shows as inline code.
+    func renderInlineOnly(doc: &const MdBlockNode): void {
+        _joined = false
+        renderInlinesOf(doc)
+    }
+
+    func renderInlinesOf(node: &const MdBlockNode): void {
+        if (node.kind() == MdBlock.CodeBlock) {
+            renderJoin()
+            _os << "<code class=\"" << MK_CODE << "\">"
+            for il: node.inlines() {
+                renderInlineRaw(&il.0)
+            }
+            _os << "</code>"
+            return
+        }
+        if (!node.inlines().empty()) {
+            renderJoin()
+            for il: node.inlines() {
+                renderInline(&il.0)
+            }
+        }
+        for child: node.blocks() {
+            renderInlinesOf(&child.0)
+        }
+    }
+
+    /// A space before every block's inline content but the first.
+    func renderJoin(): void {
+        if (_joined)
+            _os << ' '
+        _joined = true
     }
 
     func renderHeading(node: &const MdBlockNode): void {
@@ -269,8 +317,15 @@ pub class MdRenderer {
 
     func renderHtmlBlock(node: &const MdBlockNode): void {
         var rawOpt = node.attr("raw")
-        if (rawOpt)
-            _os << rawOpt << '\n'
+        if (!rawOpt)
+            return
+        if (_safe) {
+            _os << "<p class=\"" << MK_P << "\">"
+            escapeHtml(_os, rawOpt&.getString())
+            _os << "</p>\n"
+            return
+        }
+        _os << rawOpt << '\n'
     }
 
     // ------------------------------------------------------------------
@@ -338,6 +393,10 @@ pub class MdRenderer {
                 var href     = hrefOpt? hrefOpt&.getString() : "".s
                 var titleOpt = node.attr("title")
                 var title    = titleOpt? titleOpt&.getString() : "".s
+                if (_safe) {
+                    renderSafeLink(node, href, title)
+                    return
+                }
                 if !title.empty() {
                     _os << "<a class=\""
                         << MK_A
@@ -364,6 +423,10 @@ pub class MdRenderer {
                 var titleOpt = node.attr("title")
                 var alt   = altOpt   ? altOpt&.getString()   : "".s
                 var title = titleOpt ? titleOpt&.getString() : "".s
+                if (_safe) {
+                    renderSafeImage(src, alt, title)
+                    return
+                }
                 if (!title.empty()) {
                     _os << "<img class=\""
                         << MK_IMG
@@ -386,11 +449,85 @@ pub class MdRenderer {
             }
             case MdInline.RawHtml => {
                 var rawOpt = node.attr("raw")
-                if (rawOpt)
+                if (!rawOpt)
+                    return
+                if (_safe)
+                    escapeHtml(_os, rawOpt&.getString())
+                else
                     _os << rawOpt&.getString()
             }
             default => {}
         }
+    }
+
+    /// A link in safe mode: its URL and title escaped, or only its text when the URL is not one
+    /// a page may follow.
+    func renderSafeLink(node: &const MdInlineNode, href: strview, title: strview): void {
+        var allowed = isAllowedUrl(href)
+        if (allowed) {
+            _os << "<a class=\"" << MK_A << "\" href=\""
+            escapeHtml(_os, href)
+            if (!title.empty()) {
+                _os << "\" title=\""
+                escapeHtml(_os, title)
+            }
+            _os << "\">"
+        }
+        for child: node.children() {
+            renderInline(&child.0)
+        }
+        if (allowed)
+            _os << "</a>"
+    }
+
+    /// An image in safe mode: its URL, alt and title escaped, or only its alt text when the URL
+    /// is not one a page may load.
+    func renderSafeImage(src: strview, alt: strview, title: strview): void {
+        if (!isAllowedUrl(src)) {
+            escapeHtml(_os, alt)
+            return
+        }
+        _os << "<img class=\"" << MK_IMG << "\" src=\""
+        escapeHtml(_os, src)
+        _os << "\" alt=\""
+        escapeHtml(_os, alt)
+        if (!title.empty()) {
+            _os << "\" title=\""
+            escapeHtml(_os, title)
+        }
+        _os << "\">"
+    }
+
+    /// Whether `url` is http(s), mailto or relative (no scheme before the first `/`, `?` or `#`).
+    const func isAllowedUrl(url: strview): bool {
+        var size = url.size() as u64
+        var i = 0.u64
+        while (i < size) {
+            var c = url.[i]
+            if (c == '/' as char || c == '?' as char || c == '#' as char)
+                return true
+            if (c == ':' as char)
+                return hasScheme(url, "http:") || hasScheme(url, "https:") || hasScheme(url, "mailto:")
+            i += 1
+        }
+        return true
+    }
+
+    /// Whether `url` starts with `scheme` (lower case), in any case.
+    const func hasScheme(url: strview, scheme: strview): bool {
+        var size = scheme.size() as u64
+        if ((url.size() as u64) < size)
+            return false
+        var i = 0.u64
+        while (i < size) {
+            var c = url.[i]
+            if (c >= 'A' as char && c <= 'Z' as char)
+                c = (c as u8 + 32) as char
+            if (c != scheme.[i])
+                return false
+            i += 1
+        }
+        return true
     }
 
     /// Render inline content verbatim (for code blocks — no span wrapping, only HTML escaping).
@@ -414,7 +551,7 @@ test "renderer - render wraps in mk-doc div" {
 
 test "renderer - heading h1" {
     var node = MdBlockNode.heading(1)
-    node.addInline(MdInlinenode.getText(String("Title")))
+    node.addInline(MdInlineNode.text(String("Title")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderBlock(&node)
@@ -426,7 +563,7 @@ test "renderer - heading h1" {
 
 test "renderer - heading h2" {
     var node = MdBlockNode.heading(2)
-    node.addInline(MdInlinenode.getText(String("Section")))
+    node.addInline(MdInlineNode.text(String("Section")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderBlock(&node)
@@ -437,7 +574,7 @@ test "renderer - heading h2" {
 
 test "renderer - heading h6" {
     var node = MdBlockNode.heading(6)
-    node.addInline(MdInlinenode.getText(String("Small")))
+    node.addInline(MdInlineNode.text(String("Small")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderBlock(&node)
@@ -448,7 +585,7 @@ test "renderer - heading h6" {
 
 test "renderer - paragraph" {
     var node = MdBlockNode.paragraph()
-    node.addInline(MdInlinenode.getText(String("Hello paragraph.")))
+    node.addInline(MdInlineNode.text(String("Hello paragraph.")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderBlock(&node)
@@ -459,7 +596,7 @@ test "renderer - paragraph" {
 
 test "renderer - code block with language" {
     var node = MdBlockNode.codeBlock(String("rust"))
-    node.addInline(MdInlinenode.getText(String("fn main() {}")))
+    node.addInline(MdInlineNode.text(String("fn main() {}")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderBlock(&node)
@@ -471,7 +608,7 @@ test "renderer - code block with language" {
 
 test "renderer - code block without language" {
     var node = MdBlockNode.codeBlock()
-    node.addInline(MdInlinenode.getText(String("plain code")))
+    node.addInline(MdInlineNode.text(String("plain code")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderBlock(&node)
@@ -491,9 +628,9 @@ test "renderer - horizontal rule" {
 test "renderer - bullet list with items" {
     var list = MdBlockNode.bulletList()
     var item1 = MdBlockNode.listItem()
-    item1.addInline(MdInlinenode.getText(String("alpha")))
+    item1.addInline(MdInlineNode.text(String("alpha")))
     var item2 = MdBlockNode.listItem()
-    item2.addInline(MdInlinenode.getText(String("beta")))
+    item2.addInline(MdInlineNode.text(String("beta")))
     list.addBlock(&&item1)
     list.addBlock(&&item2)
     var out = String()
@@ -509,7 +646,7 @@ test "renderer - bullet list with items" {
 test "renderer - ordered list default start has no start attribute" {
     var list = MdBlockNode.orderedList(1)
     var item = MdBlockNode.listItem()
-    item.addInline(MdInlinenode.getText(String("first")))
+    item.addInline(MdInlineNode.text(String("first")))
     list.addBlock(&&item)
     var out = String()
     var renderer = MdRenderer(&out)
@@ -521,7 +658,7 @@ test "renderer - ordered list default start has no start attribute" {
 test "renderer - ordered list non-1 start emits start attribute" {
     var list = MdBlockNode.orderedList(3)
     var item = MdBlockNode.listItem()
-    item.addInline(MdInlinenode.getText(String("third")))
+    item.addInline(MdInlineNode.text(String("third")))
     list.addBlock(&&item)
     var out = String()
     var renderer = MdRenderer(&out)
@@ -532,7 +669,7 @@ test "renderer - ordered list non-1 start emits start attribute" {
 test "renderer - blockquote wraps children" {
     var bq = MdBlockNode.blockquote()
     var p = MdBlockNode.paragraph()
-    p.addInline(MdInlinenode.getText(String("quoted")))
+    p.addInline(MdInlineNode.text(String("quoted")))
     bq.addBlock(&&p)
     var out = String()
     var renderer = MdRenderer(&out)
@@ -548,14 +685,14 @@ test "renderer - table with thead and tbody" {
     var head  = MdBlockNode.tableHead()
     var hrow  = MdBlockNode.tableRow()
     var hcell = MdBlockNode.tableCell(true)
-    hcell.addInline(MdInlinenode.getText(String("Name")))
+    hcell.addInline(MdInlineNode.text(String("Name")))
     hrow.addBlock(&&hcell)
     head.addBlock(&&hrow)
     table.addBlock(&&head)
     var body  = MdBlockNode.tableBody()
     var brow  = MdBlockNode.tableRow()
     var bcell = MdBlockNode.tableCell(false)
-    bcell.addInline(MdInlinenode.getText(String("Alice")))
+    bcell.addInline(MdInlineNode.text(String("Alice")))
     brow.addBlock(&&bcell)
     body.addBlock(&&brow)
     table.addBlock(&&body)
@@ -581,7 +718,7 @@ test "renderer - html block raw passthrough" {
 }
 
 test "renderer - inline text" {
-    var node = MdInlinenode.getText(String("Hello!"))
+    var node = MdInlineNode.text(String("Hello!"))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -589,7 +726,7 @@ test "renderer - inline text" {
 }
 
 test "renderer - inline text html escaping" {
-    var node = MdInlinenode.getText(String("a < b & c > d"))
+    var node = MdInlineNode.text(String("a < b & c > d"))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -627,7 +764,7 @@ test "renderer - inline hard break" {
 
 test "renderer - inline strong" {
     var node = MdInlineNode(MdInline.Strong)
-    node.addChild(MdInlinenode.getText(String("bold text")))
+    node.addChild(MdInlineNode.text(String("bold text")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -638,7 +775,7 @@ test "renderer - inline strong" {
 
 test "renderer - inline emphasis" {
     var node = MdInlineNode(MdInline.Emphasis)
-    node.addChild(MdInlinenode.getText(String("italic text")))
+    node.addChild(MdInlineNode.text(String("italic text")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -649,7 +786,7 @@ test "renderer - inline emphasis" {
 
 test "renderer - inline strong emphasis" {
     var node = MdInlineNode(MdInline.StrongEmphasis)
-    node.addChild(MdInlinenode.getText(String("both")))
+    node.addChild(MdInlineNode.text(String("both")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -661,7 +798,7 @@ test "renderer - inline strong emphasis" {
 
 test "renderer - inline strikethrough" {
     var node = MdInlineNode(MdInline.Strikethrough)
-    node.addChild(MdInlinenode.getText(String("deleted")))
+    node.addChild(MdInlineNode.text(String("deleted")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -673,7 +810,7 @@ test "renderer - inline strikethrough" {
 test "renderer - inline link without title" {
     var node = MdInlineNode(MdInline.Link)
     node.attr("href", String("https://example.com"))
-    node.addChild(MdInlinenode.getText(String("click me")))
+    node.addChild(MdInlineNode.text(String("click me")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
@@ -688,7 +825,7 @@ test "renderer - inline link with title" {
     var node = MdInlineNode(MdInline.Link)
     node.attr("href", String("https://example.com"))
     node.attr("title", String("Visit site"))
-    node.addChild(MdInlinenode.getText(String("link")))
+    node.addChild(MdInlineNode.text(String("link")))
     var out = String()
     var renderer = MdRenderer(&out)
     renderer.renderInline(&node)
